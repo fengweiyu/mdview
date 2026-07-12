@@ -4,7 +4,7 @@
 
 MD View 是一款适用于 VS Code 和 Cursor 的 Markdown 预览插件，支持目录导航、双向滚动同步、Mermaid 图表和本地图片管理。
 
-![MD View 预览](images/image-2026-05-02T13-41-32-080Z-eb70c5.png)
+![MD View 预览](https://raw.githubusercontent.com/sikilab/mdview/master/images/image-2026-01-27T01-16-15-029Z.png)
 
 ### ✨ 功能特性
 
@@ -77,7 +77,7 @@ npm run watch
 
 MD View is a Markdown preview extension for VS Code and Cursor with table-of-contents navigation, synchronized scrolling, Mermaid diagrams, and local image management.
 
-![MD View preview](images/image-2026-05-02T13-41-32-080Z-eb70c5.png)
+![MD View preview](https://raw.githubusercontent.com/sikilab/mdview/master/images/image-2026-01-27T01-16-15-029Z.png)
 
 ### ✨ Features
 
