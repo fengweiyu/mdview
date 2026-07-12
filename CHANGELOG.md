@@ -21,6 +21,7 @@ All notable changes to MD View are documented in this file.
 - 新增 Mermaid 图表预览，使用 ELK 布局，并支持图表与源码切换。
 - Mermaid 图表支持弹窗放大、滚轮缩放、拖动画布和重置视图。
 - Mermaid 图表及源码展示跟随 VS Code / Cursor 的明暗主题。
+- 优化内嵌 Mermaid 图表尺寸：小型图表不再被强制放大，并限制预览最大高度。
 - 修复复用预览面板并切换不同目录的 Markdown 文件后，本地图片无法显示的问题。
 
 ### English
@@ -28,6 +29,7 @@ All notable changes to MD View are documented in this file.
 - Added Mermaid diagram preview with ELK layout and diagram/source switching.
 - Added an enlarged Mermaid viewer with wheel zoom, drag-to-pan, and reset controls.
 - Mermaid diagrams and source code now follow the VS Code / Cursor light or dark theme.
+- Improved inline Mermaid sizing so small diagrams are not enlarged, with a maximum preview height.
 - Fixed local images failing to load after reusing the preview panel for Markdown files in different directories.
 
 ## [0.0.7]

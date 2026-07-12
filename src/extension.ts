@@ -849,9 +849,16 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         .mermaid-mode-switch button:hover, .mermaid-open-button:hover, .mermaid-viewer-toolbar button:hover { background: #f1f5f9; color: #0f172a; }
         .mermaid-mode-switch button.is-active { background: #0f172a; color: #fff; }
         .mermaid-open-button, .mermaid-viewer-toolbar button { border-color: #cbd5e1; background: #fff; }
-        .mermaid-diagram-preview { display: block; width: 100%; min-height: 120px; padding: 16px; overflow-x: auto; border: 0; background: #fff; text-align: left; cursor: zoom-in; }
-        .mermaid-diagram-preview > span { display: block; min-width: max-content; }
-        .mermaid-block svg { min-width: 100%; max-width: none; height: auto; margin: 0 auto; }
+        .mermaid-diagram-preview { display: block; width: 100%; min-height: 120px; padding: 16px; overflow: auto; border: 0; background: #fff; text-align: left; cursor: zoom-in; }
+        .mermaid-diagram-preview > span { display: flex; min-height: 88px; align-items: center; justify-content: center; }
+        .mermaid-diagram-preview svg {
+            display: block;
+            width: auto !important;
+            max-width: 100%;
+            max-height: 480px;
+            height: auto !important;
+            margin: 0 auto;
+        }
         .mermaid-source {
             display: none;
             max-height: 520px;
@@ -873,7 +880,7 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         .mermaid-viewer-canvas { flex: 1; min-height: 0; overflow: hidden; background: #f1f5f9; cursor: grab; touch-action: none; }
         .mermaid-viewer-canvas.is-dragging { cursor: grabbing; }
         .mermaid-viewer-content { display: flex; min-width: 100%; min-height: 100%; align-items: center; justify-content: center; padding: 40px; transform-origin: center; }
-        .mermaid-viewer-content svg { max-width: none; height: auto; }
+        .mermaid-viewer-content svg { width: auto; max-width: none; max-height: none; height: auto; }
         a {
             color: var(--vscode-textLink-foreground);
             text-decoration: none;
