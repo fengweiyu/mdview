@@ -14,8 +14,10 @@ let scrollSyncEnabled = true;
 // 正在编辑的标志，编辑时不触发滚动同步
 let isEditing = false;
 let editingTimeout: NodeJS.Timeout | undefined;
+let contextExtensionUri: vscode.Uri;
 
 export function activate(context: vscode.ExtensionContext) {
+    contextExtensionUri = context.extensionUri;
     console.log('MD View extension is now active!');
 
     // 注册打开预览命令
@@ -74,6 +76,10 @@ export function activate(context: vscode.ExtensionContext) {
             currentEditor = editor;
             currentDocument = editor.document;
             if (currentPanel) {
+                currentPanel.webview.options = {
+                    enableScripts: true,
+                    localResourceRoots: getWebviewLocalResourceRoots(editor.document)
+                };
                 updatePreview(editor.document, currentPanel);
             }
         }
@@ -132,6 +138,10 @@ function openPreviewPanel(context: vscode.ExtensionContext, document: vscode.Tex
     currentEditor = vscode.window.activeTextEditor;
 
     if (currentPanel) {
+        currentPanel.webview.options = {
+            enableScripts: true,
+            localResourceRoots: getWebviewLocalResourceRoots(document)
+        };
         currentPanel.reveal(column);
         updatePreview(document, currentPanel);
         return;
@@ -143,10 +153,7 @@ function openPreviewPanel(context: vscode.ExtensionContext, document: vscode.Tex
         column,
         {
             enableScripts: true,
-            localResourceRoots: [
-                vscode.Uri.file(path.dirname(document.uri.fsPath)),
-                vscode.Uri.file(path.join(path.dirname(document.uri.fsPath), 'images'))
-            ],
+            localResourceRoots: getWebviewLocalResourceRoots(document),
             retainContextWhenHidden: true
         }
     );
@@ -243,6 +250,23 @@ function openPreviewPanel(context: vscode.ExtensionContext, document: vscode.Tex
     updatePreview(document, currentPanel);
 }
 
+function getWebviewLocalResourceRoots(document: vscode.TextDocument): vscode.Uri[] {
+    const roots = [
+        contextExtensionUri,
+        ...((vscode.workspace.workspaceFolders || []).map(folder => folder.uri)),
+        vscode.Uri.file(path.dirname(document.uri.fsPath))
+    ];
+    const seen = new Set<string>();
+    return roots.filter(uri => {
+        const key = uri.toString();
+        if (seen.has(key)) {
+            return false;
+        }
+        seen.add(key);
+        return true;
+    });
+}
+
 function lockEditorSyncFromPreview() {
     isSyncingEditorFromPreview = true;
     if (editorSyncLockTimeout) {
@@ -275,7 +299,7 @@ function updatePreviewWithContent(content: string, document: vscode.TextDocument
     
     if (isFirstLoad) {
         // 首次加载，设置完整 HTML
-        panel.webview.html = getWebviewContent(html, toc, content, docDir, panel.webview);
+        panel.webview.html = getWebviewContent(html, toc, content, docDir, panel.webview, contextExtensionUri);
         isFirstLoad = false;
     } else {
         // 增量更新，只更新内容部分，保持滚动位置
@@ -299,6 +323,9 @@ function parseMarkdown(content: string, document: vscode.TextDocument, webview: 
     const toc: TocItem[] = [];
     let html = '';
     let inCodeBlock = false;
+    let codeBlockLanguage = '';
+    let codeBlockLines: string[] = [];
+    let codeBlockStartLine = 0;
     let inTable = false;
     let tableHtml = '';
     const docDir = path.dirname(document.uri.fsPath);
@@ -308,18 +335,25 @@ function parseMarkdown(content: string, document: vscode.TextDocument, webview: 
 
         // 检测代码块
         if (line.trim().startsWith('```')) {
-            inCodeBlock = !inCodeBlock;
-            if (inCodeBlock) {
-                const lang = line.trim().slice(3);
-                html += `<pre><code class="language-${lang}">`;
+            if (!inCodeBlock) {
+                inCodeBlock = true;
+                codeBlockLanguage = line.trim().slice(3).trim().toLowerCase();
+                codeBlockLines = [];
+                codeBlockStartLine = i;
             } else {
-                html += '</code></pre>\n';
+                inCodeBlock = false;
+                const source = codeBlockLines.join('\n');
+                if (codeBlockLanguage === 'mermaid') {
+                    html += createMermaidBlockHtml(source, codeBlockStartLine);
+                } else {
+                    html += `<pre data-line="${codeBlockStartLine}"><code class="language-${escapeHtml(codeBlockLanguage)}">${escapeHtml(source)}\n</code></pre>\n`;
+                }
             }
             continue;
         }
 
         if (inCodeBlock) {
-            html += escapeHtml(line) + '\n';
+            codeBlockLines.push(line);
             continue;
         }
 
@@ -417,7 +451,29 @@ function parseMarkdown(content: string, document: vscode.TextDocument, webview: 
         html += tableHtml;
     }
 
+    // 未闭合代码块仍按源码展示，避免正在输入时内容消失。
+    if (inCodeBlock) {
+        const source = codeBlockLines.join('\n');
+        html += `<pre data-line="${codeBlockStartLine}"><code class="language-${escapeHtml(codeBlockLanguage)}">${escapeHtml(source)}</code></pre>\n`;
+    }
+
     return { html, toc };
+}
+
+function createMermaidBlockHtml(source: string, line: number): string {
+    return `<div class="mermaid-block mermaid-block-loading" data-line="${line}">
+        <div class="mermaid-block-toolbar">
+            <div class="mermaid-mode-switch" aria-label="Mermaid 显示模式">
+                <button type="button" class="is-active" data-mermaid-mode="diagram">图表</button>
+                <button type="button" data-mermaid-mode="source">源码</button>
+            </div>
+            <button type="button" class="mermaid-open-button">放大查看</button>
+        </div>
+        <button type="button" class="mermaid-diagram-preview" title="点击放大查看">
+            <span class="mermaid-render-target">正在渲染图表...</span>
+        </button>
+        <pre class="mermaid-source"><code>${escapeHtml(source.trim())}</code></pre>
+    </div>\n`;
 }
 
 // 解析内联 Markdown 元素
@@ -507,8 +563,10 @@ function generateTocHtml(toc: TocItem[]): string {
     return html;
 }
 
-function getWebviewContent(html: string, toc: TocItem[], rawContent: string, docDir: string, webview: vscode.Webview): string {
+function getWebviewContent(html: string, toc: TocItem[], rawContent: string, docDir: string, webview: vscode.Webview, extensionUri: vscode.Uri): string {
     const tocHtml = generateTocHtml(toc);
+    const mermaidUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', 'mermaid', 'dist', 'mermaid.esm.min.mjs'));
+    const elkUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', '@mermaid-js', 'layout-elk', 'dist', 'mermaid-layout-elk.esm.min.mjs'));
 
     // 转义用于 JavaScript 字符串的内容
     const escapedContent = rawContent
@@ -760,6 +818,62 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         .image-modal-close:hover {
             opacity: 1;
         }
+        .mermaid-block {
+            margin: 24px 0;
+            overflow: hidden;
+            border: 1px solid var(--vscode-panel-border);
+            border-radius: 8px;
+            background: #fff;
+            color: #0f172a;
+        }
+        .mermaid-block-toolbar, .mermaid-viewer-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 12px;
+            border-bottom: 1px solid #e2e8f0;
+            background: #f8fafc;
+        }
+        .mermaid-mode-switch { display: inline-flex; padding: 2px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; }
+        .mermaid-mode-switch button, .mermaid-open-button, .mermaid-viewer-toolbar button {
+            padding: 5px 10px;
+            border: 1px solid transparent;
+            border-radius: 5px;
+            background: transparent;
+            color: #475569;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .mermaid-mode-switch button:hover, .mermaid-open-button:hover, .mermaid-viewer-toolbar button:hover { background: #f1f5f9; color: #0f172a; }
+        .mermaid-mode-switch button.is-active { background: #0f172a; color: #fff; }
+        .mermaid-open-button, .mermaid-viewer-toolbar button { border-color: #cbd5e1; background: #fff; }
+        .mermaid-diagram-preview { display: block; width: 100%; min-height: 120px; padding: 16px; overflow-x: auto; border: 0; background: #fff; text-align: left; cursor: zoom-in; }
+        .mermaid-diagram-preview > span { display: block; min-width: max-content; }
+        .mermaid-block svg { min-width: 100%; max-width: none; height: auto; margin: 0 auto; }
+        .mermaid-source {
+            display: none;
+            max-height: 520px;
+            margin: 0;
+            border-radius: 0;
+            background: var(--vscode-textCodeBlock-background);
+            color: var(--vscode-editor-foreground);
+        }
+        .mermaid-block.show-source .mermaid-diagram-preview { display: none; }
+        .mermaid-block.show-source .mermaid-source { display: block; }
+        .mermaid-block-error .mermaid-diagram-preview { cursor: default; color: #b91c1c; white-space: pre-wrap; }
+        .mermaid-viewer { display: none; position: fixed; inset: 0; z-index: 1100; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .58); }
+        .mermaid-viewer.active { display: flex; }
+        .mermaid-viewer-dialog { display: flex; width: min(1120px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); overflow: hidden; flex-direction: column; border-radius: 12px; background: #fff; box-shadow: 0 24px 80px rgba(0,0,0,.35); }
+        .mermaid-viewer-title strong { display: block; color: #0f172a; font-size: 14px; }
+        .mermaid-viewer-title span { display: block; color: #64748b; font-size: 12px; }
+        .mermaid-viewer-actions { display: flex; align-items: center; gap: 8px; }
+        .mermaid-viewer-scale { min-width: 54px; color: #475569; text-align: center; font-size: 13px; }
+        .mermaid-viewer-canvas { flex: 1; min-height: 0; overflow: hidden; background: #f1f5f9; cursor: grab; touch-action: none; }
+        .mermaid-viewer-canvas.is-dragging { cursor: grabbing; }
+        .mermaid-viewer-content { display: flex; min-width: 100%; min-height: 100%; align-items: center; justify-content: center; padding: 40px; transform-origin: center; }
+        .mermaid-viewer-content svg { max-width: none; height: auto; }
         a {
             color: var(--vscode-textLink-foreground);
             text-decoration: none;
@@ -863,6 +977,28 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         <span class="image-modal-close" onclick="closeImageModal(event)">&times;</span>
         <img id="modalImage" src="" alt="">
     </div>
+    <div class="mermaid-viewer" id="mermaidViewer">
+        <div class="mermaid-viewer-dialog">
+            <div class="mermaid-viewer-toolbar">
+                <div class="mermaid-viewer-title"><strong>图表预览</strong><span>可缩放、拖移查看细节</span></div>
+                <div class="mermaid-viewer-actions">
+                    <button type="button" id="mermaidZoomOut" aria-label="缩小">−</button>
+                    <span class="mermaid-viewer-scale" id="mermaidScaleLabel">100%</span>
+                    <button type="button" id="mermaidZoomIn" aria-label="放大">＋</button>
+                    <button type="button" id="mermaidReset">重置</button>
+                    <button type="button" id="mermaidClose">关闭</button>
+                </div>
+            </div>
+            <div class="mermaid-viewer-canvas" id="mermaidViewerCanvas"><div class="mermaid-viewer-content" id="mermaidViewerContent"></div></div>
+        </div>
+    </div>
+    <script type="module">
+        import mermaid from '${mermaidUri}';
+        import elkLayouts from '${elkUri}';
+        mermaid.registerLayoutLoaders(elkLayouts);
+        window.mdViewMermaid = mermaid;
+        window.dispatchEvent(new Event('mdview-mermaid-ready'));
+    </script>
     <script>
         const vscode = acquireVsCodeApi();
         let editorContent = \`${escapedContent}\`;
@@ -874,6 +1010,144 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         let lastEditorSyncedLine = -1;
         
         const previewDiv = document.getElementById('preview');
+        let mermaidRenderSequence = 0;
+        let mermaidScale = 1;
+        let mermaidOffsetX = 0;
+        let mermaidOffsetY = 0;
+        let mermaidDragging = false;
+        let mermaidPointerId = -1;
+        let mermaidDragStartX = 0;
+        let mermaidDragStartY = 0;
+        let mermaidDragOriginX = 0;
+        let mermaidDragOriginY = 0;
+        const mermaidViewer = document.getElementById('mermaidViewer');
+        const mermaidViewerCanvas = document.getElementById('mermaidViewerCanvas');
+        const mermaidViewerContent = document.getElementById('mermaidViewerContent');
+        const mermaidScaleLabel = document.getElementById('mermaidScaleLabel');
+
+        function clampMermaidScale(value) {
+            return Math.min(4, Math.max(0.3, value));
+        }
+
+        function updateMermaidViewerTransform() {
+            mermaidViewerContent.style.transform = 'translate(' + mermaidOffsetX + 'px, ' + mermaidOffsetY + 'px) scale(' + mermaidScale + ')';
+            mermaidScaleLabel.textContent = Math.round(mermaidScale * 100) + '%';
+        }
+
+        function resetMermaidViewer() {
+            mermaidScale = 1;
+            mermaidOffsetX = 0;
+            mermaidOffsetY = 0;
+            updateMermaidViewerTransform();
+        }
+
+        function zoomMermaidViewer(delta) {
+            mermaidScale = clampMermaidScale(Number((mermaidScale + delta).toFixed(2)));
+            updateMermaidViewerTransform();
+        }
+
+        function openMermaidViewer(svg) {
+            if (!svg) return;
+            mermaidViewerContent.innerHTML = svg;
+            resetMermaidViewer();
+            mermaidViewer.classList.add('active');
+        }
+
+        function closeMermaidViewer() {
+            mermaidViewer.classList.remove('active');
+            mermaidViewerCanvas.classList.remove('is-dragging');
+            mermaidDragging = false;
+            mermaidPointerId = -1;
+        }
+
+        function initializeMermaidBlocks() {
+            const mermaid = window.mdViewMermaid;
+            if (!mermaid) return;
+            const isLight = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+            mermaid.initialize({
+                startOnLoad: false,
+                securityLevel: 'strict',
+                layout: 'elk',
+                theme: isLight ? 'default' : 'dark',
+                themeVariables: {
+                    edgeLabelBackground: isLight ? '#ffffff' : '#0f172a',
+                    lineColor: isLight ? '#334155' : '#cbd5e1'
+                },
+                flowchart: {
+                    defaultRenderer: 'elk',
+                    curve: 'linear',
+                    diagramPadding: 20,
+                    nodeSpacing: 90,
+                    rankSpacing: 130,
+                    wrappingWidth: 160
+                }
+            });
+
+            previewDiv.querySelectorAll('.mermaid-block:not([data-mermaid-ready])').forEach(async block => {
+                block.setAttribute('data-mermaid-ready', 'true');
+                const sourceElement = block.querySelector('.mermaid-source code');
+                const target = block.querySelector('.mermaid-render-target');
+                const preview = block.querySelector('.mermaid-diagram-preview');
+                const source = sourceElement ? sourceElement.textContent.trim() : '';
+                let svg = '';
+                try {
+                    const result = await mermaid.render('mdview-mermaid-' + Date.now() + '-' + mermaidRenderSequence++, source);
+                    svg = result.svg;
+                    target.innerHTML = svg;
+                    block.classList.remove('mermaid-block-loading', 'mermaid-block-error');
+                } catch (error) {
+                    block.classList.remove('mermaid-block-loading');
+                    block.classList.add('mermaid-block-error');
+                    target.textContent = (error && error.message) ? error.message : 'Mermaid 图表渲染失败';
+                }
+
+                block.querySelectorAll('[data-mermaid-mode]').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const showSource = button.getAttribute('data-mermaid-mode') === 'source';
+                        block.classList.toggle('show-source', showSource);
+                        block.querySelectorAll('[data-mermaid-mode]').forEach(item => item.classList.toggle('is-active', item === button));
+                    });
+                });
+                const open = () => { if (svg) openMermaidViewer(svg); };
+                preview.addEventListener('click', open);
+                block.querySelector('.mermaid-open-button').addEventListener('click', open);
+            });
+        }
+
+        window.addEventListener('mdview-mermaid-ready', initializeMermaidBlocks);
+        document.getElementById('mermaidZoomOut').addEventListener('click', () => zoomMermaidViewer(-0.2));
+        document.getElementById('mermaidZoomIn').addEventListener('click', () => zoomMermaidViewer(0.2));
+        document.getElementById('mermaidReset').addEventListener('click', resetMermaidViewer);
+        document.getElementById('mermaidClose').addEventListener('click', closeMermaidViewer);
+        mermaidViewer.addEventListener('click', event => { if (event.target === mermaidViewer) closeMermaidViewer(); });
+        mermaidViewerCanvas.addEventListener('wheel', event => {
+            event.preventDefault();
+            zoomMermaidViewer(event.deltaY > 0 ? -0.12 : 0.12);
+        }, { passive: false });
+        mermaidViewerCanvas.addEventListener('pointerdown', event => {
+            mermaidViewerCanvas.setPointerCapture(event.pointerId);
+            mermaidDragging = true;
+            mermaidPointerId = event.pointerId;
+            mermaidDragStartX = event.clientX;
+            mermaidDragStartY = event.clientY;
+            mermaidDragOriginX = mermaidOffsetX;
+            mermaidDragOriginY = mermaidOffsetY;
+            mermaidViewerCanvas.classList.add('is-dragging');
+        });
+        mermaidViewerCanvas.addEventListener('pointermove', event => {
+            if (!mermaidDragging || event.pointerId !== mermaidPointerId) return;
+            mermaidOffsetX = mermaidDragOriginX + event.clientX - mermaidDragStartX;
+            mermaidOffsetY = mermaidDragOriginY + event.clientY - mermaidDragStartY;
+            updateMermaidViewerTransform();
+        });
+        function endMermaidDrag(event) {
+            if (event.pointerId !== mermaidPointerId) return;
+            mermaidDragging = false;
+            mermaidPointerId = -1;
+            mermaidViewerCanvas.classList.remove('is-dragging');
+        }
+        mermaidViewerCanvas.addEventListener('pointerup', endMermaidDrag);
+        mermaidViewerCanvas.addEventListener('pointercancel', endMermaidDrag);
 
         function lockPreviewSyncFromEditor() {
             isSyncingPreviewFromEditor = true;
@@ -957,11 +1231,13 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
             });
         }
         initImageClickHandlers();
+        initializeMermaidBlocks();
 
         // 按ESC键关闭模态框
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
                 closeImageModal(e);
+                closeMermaidViewer();
             }
         });
 
@@ -1078,6 +1354,7 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
                 previewDiv.scrollTop = scrollTop;
                 // 重新绑定图片点击事件
                 initImageClickHandlers();
+                initializeMermaidBlocks();
             }
         });
 
