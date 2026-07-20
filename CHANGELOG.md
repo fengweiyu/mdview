@@ -14,6 +14,20 @@ All notable changes to MD View are documented in this file.
 
 - No unreleased changes.
 
+## [0.0.9] - 2026-07-20
+
+### 中文
+
+- 修复输入 Markdown 时预览区刷新产生的滚动事件会反向带动编辑区滚动的问题。
+- 优化双向滚动同步的主控侧判断：鼠标或焦点在哪一侧，就以该侧为基准同步另一侧。
+- 开启滚动同步时，编辑区输入过程不会再被预览区滚动强制影响。
+
+### English
+
+- Fixed preview refresh scroll events incorrectly driving the editor while typing Markdown.
+- Improved bidirectional scroll sync source detection: the side under the pointer or focus now drives the other side.
+- When scroll sync is enabled, editor typing is no longer forced to move by preview-side scrolling.
+
 ## [0.0.8]
 
 ### 中文

@@ -4,6 +4,8 @@
 
 MD View 是一款适用于 VS Code 和 Cursor 的 Markdown 预览插件，支持目录导航、双向滚动同步、Mermaid 图表和本地图片管理。
 
+### 预览效果
+
 ![MD View 预览](https://raw.githubusercontent.com/sikilab/mdview/master/images/image-2026-01-27T01-16-15-029Z.png)
 
 ### ✨ 功能特性
@@ -14,6 +16,7 @@ MD View 是一款适用于 VS Code 和 Cursor 的 Markdown 预览插件，支持
 - 点击目录项可以快速定位到对应标题。
 - 编辑文档时实时刷新预览。
 - 编辑区与预览区支持双向滚动同步。
+- 滚动同步会以当前鼠标或焦点所在侧为基准；编辑输入时，预览刷新不会反向拖动编辑区。
 
 #### Mermaid 图表预览
 
@@ -71,11 +74,17 @@ npm run watch
 
 在 VS Code 中按 `F5`，即可启动扩展开发宿主进行调试。
 
+### 其他项目
+
+- [DemoView](https://demo.sikilab.com/sdc)：一个用于 Markdown 文档预览、传播和业务演示的工具，支持 CLI 工作流。需要了解或试用可以联系 <mdview@sikilab.net>。
+
 ---
 
 ## English
 
 MD View is a Markdown preview extension for VS Code and Cursor with table-of-contents navigation, synchronized scrolling, Mermaid diagrams, and local image management.
+
+### Preview
 
 ![MD View preview](https://raw.githubusercontent.com/sikilab/mdview/master/images/image-2026-01-27T01-16-15-029Z.png)
 
@@ -87,6 +96,7 @@ MD View is a Markdown preview extension for VS Code and Cursor with table-of-con
 - Jumps to a heading when you select an item in the table of contents.
 - Refreshes the preview while you edit the document.
 - Synchronizes scrolling in both directions between the editor and preview.
+- Uses the side under the pointer or focus as the scroll source, so preview refreshes will not drag the editor while you type.
 
 #### Mermaid Diagram Preview
 
@@ -143,6 +153,10 @@ npm run watch
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host for testing.
+
+### Related Projects
+
+- [DemoView](https://demo.sikilab.com/sdc): A tool for Markdown document preview, sharing, and business demos, with CLI workflow support. To learn more or request access, contact <mdview@sikilab.net>.
 
 ## License
 

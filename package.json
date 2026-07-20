@@ -2,7 +2,7 @@
   "name": "md-view",
   "displayName": "MD View",
   "description": "Markdown 预览插件，支持目录导航、Mermaid 和图片管理 / Markdown preview with TOC navigation, Mermaid, and image management",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "publisher": "sikilab",
   "icon": "icon.png",
   "repository": {
