@@ -14,6 +14,18 @@ All notable changes to MD View are documented in this file.
 
 - No unreleased changes.
 
+## [0.0.10] - 2026-07-20
+
+### 中文
+
+- 优化发布包体积，排除依赖中的示例、测试、文档、源码映射和未使用的备用构建文件。
+- 将 VSIX 压缩包从约 23.65 MB 减少到约 8.68 MB，解压后的扩展内容从约 67 MB 减少到约 24 MB。
+
+### English
+
+- Reduced the published package size by excluding dependency examples, tests, docs, source maps, and unused alternate build artifacts.
+- Reduced the VSIX from about 23.65 MB to about 8.68 MB, and the unpacked extension from about 67 MB to about 24 MB.
+
 ## [0.0.9] - 2026-07-20
 
 ### 中文
