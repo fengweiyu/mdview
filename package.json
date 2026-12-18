@@ -1,96 +1,101 @@
 {
-  "name": "md-view",
-  "displayName": "MD View",
-  "description": "Markdown 预览插件，支持目录导航、Mermaid 和图片管理 / Markdown preview with TOC navigation, Mermaid, and image management",
-  "version": "0.0.10",
-  "publisher": "sikilab",
-  "icon": "icon.png",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/sikilab/mdview"
-  },
-  "galleryBanner": {
-    "color": "#1e1e1e",
-    "theme": "dark"
-  },
-  "engines": {
-    "vscode": "^1.70.0"
-  },
-  "categories": [
-    "Other",
-    "Visualization"
-  ],
-  "keywords": [
-    "markdown",
-    "preview",
-    "toc",
-    "image",
-    "paste"
-  ],
-  "activationEvents": [
-    "onLanguage:markdown"
-  ],
-  "main": "./out/extension.js",
-  "contributes": {
-    "commands": [
-      {
-        "command": "md-view.openPreview",
-        "title": "MD View: 打开预览",
-        "icon": "$(open-preview)"
-      },
-      {
-        "command": "md-view.smartPaste",
-        "title": "MD View: 智能粘贴"
-      },
-      {
-        "command": "md-view.insertImageFromFile",
-        "title": "MD View: 插入图片"
-      }
-    ],
-    "menus": {
-      "editor/title": [
-        {
-          "when": "resourceLangId == markdown",
-          "command": "md-view.openPreview",
-          "group": "navigation"
-        }
-      ]
-    },
-    "keybindings": [
-      {
-        "command": "md-view.openPreview",
-        "key": "ctrl+shift+m",
-        "mac": "cmd+shift+m",
-        "when": "resourceLangId == markdown"
-      },
-      {
-        "command": "md-view.smartPaste",
-        "key": "ctrl+shift+alt+v",
-        "mac": "cmd+shift+alt+v",
-        "when": "resourceLangId == markdown && editorTextFocus"
-      }
-    ]
-  },
-  "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile && npm run lint",
-    "lint": "eslint src",
-    "test": "vscode-test"
-  },
-  "devDependencies": {
-    "@types/mocha": "^10.0.10",
-    "@types/node": "22.x",
-    "@types/vscode": "^1.70.0",
-    "@vscode/test-cli": "^0.0.12",
-    "@vscode/test-electron": "^2.5.2",
-    "eslint": "^9.39.2",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.52.0"
-  },
-  "dependencies": {
-    "@mermaid-js/layout-elk": "^0.2.2",
-    "mermaid": "^11.15.0"
-  }
+	"name": "md-view",
+	"displayName": "MD View",
+	"description": "Markdown 预览插件，支持目录导航、Mermaid 和图片管理 / Markdown preview with TOC navigation, Mermaid, and image management",
+	"version": "0.0.11",
+	"publisher": "sikilab",
+	"icon": "icon.png",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/sikilab/mdview"
+	},
+	"galleryBanner": {
+		"color": "#1e1e1e",
+		"theme": "dark"
+	},
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other",
+		"Visualization"
+	],
+	"keywords": [
+		"markdown",
+		"preview",
+		"toc",
+		"image",
+		"paste"
+	],
+	"activationEvents": [
+		"onLanguage:markdown"
+	],
+	"main": "./out/extension.js",
+	"contributes": {
+		"commands": [
+			{
+				"command": "md-view.openPreview",
+				"title": "MD View: 打开预览",
+				"icon": "$(open-preview)"
+			},
+			{
+				"command": "md-view.smartPaste",
+				"title": "MD View: 智能粘贴"
+			},
+			{
+				"command": "md-view.insertImageFromFile",
+				"title": "MD View: 插入图片"
+			}
+		],
+		"menus": {
+			"editor/title": [
+				{
+					"when": "resourceLangId == markdown",
+					"command": "md-view.openPreview",
+					"group": "navigation"
+				}
+			]
+		},
+		"keybindings": [
+			{
+				"command": "md-view.openPreview",
+				"key": "ctrl+shift+m",
+				"mac": "cmd+shift+m",
+				"when": "resourceLangId == markdown"
+			},
+			{
+				"command": "md-view.smartPaste",
+				"key": "ctrl+shift+alt+v",
+				"mac": "cmd+shift+alt+v",
+				"when": "resourceLangId == markdown && editorTextFocus"
+			}
+		]
+	},
+	"scripts": {
+		"vscode:prepublish": "npm run compile",
+		"compile": "tsc -p ./",
+		"watch": "tsc -watch -p ./",
+		"pretest": "npm run compile && npm run lint",
+		"lint": "eslint src",
+		"test": "vscode-test"
+	},
+	"devDependencies": {
+		"@types/mocha": "^10.0.10",
+		"@types/node": "22.x",
+		"@types/vscode": "^1.70.0",
+		"@vscode/test-cli": "^0.0.12",
+		"@vscode/test-electron": "^2.5.2",
+		"eslint": "^9.39.2",
+		"typescript": "^5.9.3",
+		"typescript-eslint": "^8.52.0"
+	},
+	"dependencies": {
+		"mermaid": "^10.9.8"
+	},
+	"__metadata": {
+		"id": "47689a8f-fd5e-480e-b429-f6023f31f543",
+		"publisherDisplayName": "sikilab",
+		"publisherId": "7b8b6445-5005-42b6-9480-a7267a6ec1ed",
+		"isPreReleaseVersion": false
+	}
 }

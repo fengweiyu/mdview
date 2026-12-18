@@ -501,16 +501,29 @@ function createMermaidBlockHtml(source: string, line: number): string {
 
 // 解析内联 Markdown 元素
 function parseInlineMarkdown(line: string, docDir: string, webview: vscode.Webview): string {
-    // 解析图片
-    line = line.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (match, alt, src) => {
-        let imageSrc = src;
-        if (!src.startsWith('http://') && !src.startsWith('https://')) {
-            const imagePath = path.resolve(docDir, src);
-            if (fs.existsSync(imagePath)) {
-                imageSrc = webview.asWebviewUri(vscode.Uri.file(imagePath)).toString();
-            }
+    // 解析图片：支持 <路径> 包裹、"标题" 后缀、%XX 编码、?query/#fragment；/ 开头按文档目录解析（而非磁盘根目录）
+    line = line.replace(/!\[([^\]]*)\]\(\s*(<[^>]*>|[^)]*?)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g, (match, alt, rawSrc) => {
+        let src = rawSrc.trim();
+        if (src.startsWith('<') && src.endsWith('>')) {
+            src = src.slice(1, -1).trim();
         }
-        return `<img src="${imageSrc}" alt="${escapeHtml(alt)}" style="max-width:100%;">`;
+        const isRemote = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(src) || src.startsWith('//');
+        if (isRemote) {
+            return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" style="max-width:100%;">`;
+        }
+        let localRef = src.split(/[?#]/)[0];
+        try {
+            localRef = decodeURIComponent(localRef);
+        } catch {
+            // 非法编码时保留原样
+        }
+        const imagePath = path.resolve(docDir, localRef.replace(/^[\\/]+/, ''));
+        if (fs.existsSync(imagePath)) {
+            const imageSrc = webview.asWebviewUri(vscode.Uri.file(imagePath)).toString();
+            return `<img src="${escapeHtml(imageSrc)}" alt="${escapeHtml(alt)}" style="max-width:100%;">`;
+        }
+        // 本地未找到：保留原引用并标记，webview 会替换为带路径的占位提示
+        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" data-missing-src="${escapeHtml(src)}" style="max-width:100%;">`;
     });
 
     // 解析链接
@@ -588,7 +601,8 @@ function generateTocHtml(toc: TocItem[]): string {
 
 function getWebviewContent(html: string, toc: TocItem[], rawContent: string, docDir: string, webview: vscode.Webview, extensionUri: vscode.Uri): string {
     const tocHtml = generateTocHtml(toc);
-    const mermaidUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', 'mermaid', 'dist', 'mermaid.esm.min.mjs'));
+    // 通过 .js 入口加载 mermaid：VS Code 1.70 的 webview 对 .mjs 返回 application/unknown，模块脚本无法执行
+    const mermaidUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'mermaid-entry.js'));
     const elkUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'node_modules', '@mermaid-js', 'layout-elk', 'dist', 'mermaid-layout-elk.esm.min.mjs'));
 
     // 转义用于 JavaScript 字符串的内容
@@ -804,6 +818,18 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         img:hover {
             transform: scale(1.02);
         }
+        /* 本地图片未找到时的占位提示（由 webview 脚本替换破图生成） */
+        .img-missing {
+            display: inline-block;
+            padding: 6px 10px;
+            border: 1px dashed var(--vscode-editorError-foreground, #f14c4c);
+            border-radius: 4px;
+            background: var(--vscode-editorError-background, rgba(241, 76, 76, .08));
+            color: var(--vscode-descriptionForeground);
+            font-size: 12px;
+            line-height: 1.4;
+            word-break: break-all;
+        }
         /* 图片查看大图模态框 */
         .image-modal {
             display: none;
@@ -873,14 +899,21 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         .mermaid-mode-switch button.is-active { background: #0f172a; color: #fff; }
         .mermaid-open-button, .mermaid-viewer-toolbar button { border-color: #cbd5e1; background: #fff; }
         .mermaid-diagram-preview { display: block; width: 100%; min-height: 120px; padding: 16px; overflow: auto; border: 0; background: #fff; text-align: left; cursor: zoom-in; }
-        .mermaid-diagram-preview > span { display: flex; min-height: 88px; align-items: center; justify-content: center; }
+        .mermaid-diagram-preview > span { display: block; min-height: 88px; text-align: center; }
+        .mermaid-block-loading .mermaid-diagram-preview > span { display: flex; align-items: center; justify-content: center; }
         .mermaid-diagram-preview svg {
             display: block;
-            width: auto !important;
+            width: auto;
             max-width: 100%;
             max-height: 480px;
-            height: auto !important;
+            height: auto;
             margin: 0 auto;
+        }
+        /* 时序图：贴合卡片宽度、高度随图（去掉 480px 高度上限，避免缩小后两侧大片留白） */
+        .mermaid-block-sequence .mermaid-diagram-preview svg {
+            width: 100% !important;
+            max-width: 100% !important;
+            max-height: none;
         }
         .mermaid-source {
             display: none;
@@ -895,14 +928,28 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         .mermaid-block-error .mermaid-diagram-preview { cursor: default; color: #b91c1c; white-space: pre-wrap; }
         .mermaid-viewer { display: none; position: fixed; inset: 0; z-index: 1100; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .58); }
         .mermaid-viewer.active { display: flex; }
-        .mermaid-viewer-dialog { display: flex; width: min(1120px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); overflow: hidden; flex-direction: column; border-radius: 12px; background: #fff; box-shadow: 0 24px 80px rgba(0,0,0,.35); }
+        .mermaid-viewer-dialog { position: fixed; display: flex; width: 1120px; height: 760px; overflow: hidden; flex-direction: column; border-radius: 12px; background: #fff; box-shadow: 0 24px 80px rgba(0,0,0,.35); }
         .mermaid-viewer-title strong { display: block; color: #0f172a; font-size: 14px; }
         .mermaid-viewer-title span { display: block; color: #64748b; font-size: 12px; }
         .mermaid-viewer-actions { display: flex; align-items: center; gap: 8px; }
         .mermaid-viewer-scale { min-width: 54px; color: #475569; text-align: center; font-size: 13px; }
         .mermaid-viewer-canvas { flex: 1; min-height: 0; overflow: hidden; background: #f1f5f9; cursor: grab; touch-action: none; }
         .mermaid-viewer-canvas.is-dragging { cursor: grabbing; }
-        .mermaid-viewer-content { display: flex; min-width: 100%; min-height: 100%; align-items: center; justify-content: center; padding: 40px; transform-origin: center; }
+        .mermaid-viewer-toolbar { cursor: move; user-select: none; }
+        .mermaid-viewer-toolbar.is-dragging { cursor: grabbing; }
+        /* 查看器窗口拉伸手柄：四边 + 四角 */
+        .resize-handle { position: absolute; z-index: 10; touch-action: none; }
+        .resize-handle:hover, .resize-handle.is-active { background: rgba(15, 23, 42, .12); }
+        .resize-n { top: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+        .resize-s { bottom: 0; left: 14px; right: 14px; height: 6px; cursor: ns-resize; }
+        .resize-e { right: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+        .resize-w { left: 0; top: 14px; bottom: 14px; width: 6px; cursor: ew-resize; }
+        .resize-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+        .resize-ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+        .resize-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+        .resize-se { bottom: 0; right: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+        .resize-se::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; border-bottom-right-radius: 3px; opacity: .7; }
+        .mermaid-viewer-content { display: flex; min-width: 100%; min-height: 100%; align-items: center; justify-content: center; padding: 10px; transform-origin: center; background: #fff; }
         .mermaid-viewer-content svg { width: auto; max-width: none; max-height: none; height: auto; }
         a {
             color: var(--vscode-textLink-foreground);
@@ -1008,9 +1055,9 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         <img id="modalImage" src="" alt="">
     </div>
     <div class="mermaid-viewer" id="mermaidViewer">
-        <div class="mermaid-viewer-dialog">
-            <div class="mermaid-viewer-toolbar">
-                <div class="mermaid-viewer-title"><strong>图表预览</strong><span>可缩放、拖移查看细节</span></div>
+        <div class="mermaid-viewer-dialog" id="mermaidViewerDialog">
+            <div class="mermaid-viewer-toolbar" id="mermaidViewerToolbar">
+                <div class="mermaid-viewer-title"><strong>图表预览</strong><span>可缩放、拖移查看细节；拖动边缘调整窗口，双击边缘重置</span></div>
                 <div class="mermaid-viewer-actions">
                     <button type="button" id="mermaidZoomOut" aria-label="缩小">−</button>
                     <span class="mermaid-viewer-scale" id="mermaidScaleLabel">100%</span>
@@ -1020,12 +1067,28 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
                 </div>
             </div>
             <div class="mermaid-viewer-canvas" id="mermaidViewerCanvas"><div class="mermaid-viewer-content" id="mermaidViewerContent"></div></div>
+            <div class="resize-handle resize-n" data-direction="n"></div>
+            <div class="resize-handle resize-e" data-direction="e"></div>
+            <div class="resize-handle resize-s" data-direction="s"></div>
+            <div class="resize-handle resize-w" data-direction="w"></div>
+            <div class="resize-handle resize-nw" data-direction="nw"></div>
+            <div class="resize-handle resize-ne" data-direction="ne"></div>
+            <div class="resize-handle resize-sw" data-direction="sw"></div>
+            <div class="resize-handle resize-se" data-direction="se"></div>
         </div>
     </div>
     <script type="module">
         import mermaid from '${mermaidUri}';
-        import elkLayouts from '${elkUri}';
-        mermaid.registerLayoutLoaders(elkLayouts);
+        // mermaid 11+ 将 ELK 布局外置为独立包，需注册布局加载器；mermaid 10 内置 ELK，无此 API 则跳过
+        // （ELK 包入口为 .mjs，仅在 mermaid 11 下使用；VS Code 1.70 不在 mermaid 11 的支持范围内）
+        if (typeof mermaid.registerLayoutLoaders === 'function') {
+            try {
+                const elkLayouts = await import('${elkUri}');
+                mermaid.registerLayoutLoaders(elkLayouts);
+            } catch (error) {
+                console.warn('MD View: ELK 布局加载失败，将回退到内置布局', error);
+            }
+        }
         window.mdViewMermaid = mermaid;
         window.dispatchEvent(new Event('mdview-mermaid-ready'));
     </script>
@@ -1056,6 +1119,19 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         const mermaidViewerCanvas = document.getElementById('mermaidViewerCanvas');
         const mermaidViewerContent = document.getElementById('mermaidViewerContent');
         const mermaidScaleLabel = document.getElementById('mermaidScaleLabel');
+        const mermaidViewerDialog = document.getElementById('mermaidViewerDialog');
+        const mermaidViewerToolbar = document.getElementById('mermaidViewerToolbar');
+        const MERMAID_VIEWER_MIN_WIDTH = 480;
+        const MERMAID_VIEWER_MIN_HEIGHT = 320;
+        const MERMAID_VIEWER_MARGIN = 16;
+        const MERMAID_VIEWER_DEFAULT_WIDTH = 1120;
+        const MERMAID_VIEWER_DEFAULT_HEIGHT = 760;
+        // 查看器内容区内边距（与 .mermaid-viewer-content 的 padding 保持一致）
+        const MERMAID_VIEWER_CONTENT_PADDING = 10;
+        // 会话内记忆查看器尺寸（双击拉伸手柄可重置为默认尺寸并居中）
+        let mermaidViewerSize = null;
+        let viewerResizeState = null;
+        let viewerDragState = null;
 
         function clampMermaidScale(value) {
             return Math.min(4, Math.max(0.3, value));
@@ -1081,29 +1157,69 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         function openMermaidViewer(svg) {
             if (!svg) return;
             mermaidViewerContent.innerHTML = svg;
+            stabilizeSvgSizing(mermaidViewerContent.querySelector('svg'), false);
             resetMermaidViewer();
+            // 先显示再布局：默认尺寸需测量工具栏高度与图表自然尺寸
             mermaidViewer.classList.add('active');
+            layoutMermaidViewerDialog(false);
         }
 
         function closeMermaidViewer() {
             mermaidViewer.classList.remove('active');
             mermaidViewerCanvas.classList.remove('is-dragging');
+            mermaidViewerToolbar.classList.remove('is-dragging');
+            mermaidViewerDialog.querySelectorAll('.resize-handle.is-active').forEach(handle => handle.classList.remove('is-active'));
             mermaidDragging = false;
             mermaidPointerId = -1;
+            viewerResizeState = null;
+            viewerDragState = null;
+        }
+
+        // 旧版 Chromium（VS Code 1.70 的 Chromium 100）对通过 innerHTML 插入的 svg 存在布局缓存问题，在 flex 容器内可能计算为 0 尺寸：
+        // 渲染后按自然宽度写入内联尺寸并重设 width 属性触发重新布局；applyMaxWidth 为 false 时保留原有 max-width（查看器需要自然尺寸）
+        function stabilizeSvgSizing(svg, applyMaxWidth) {
+            if (!svg) return;
+            const box = svg.viewBox && svg.viewBox.baseVal;
+            const naturalWidth = parseFloat(svg.style.maxWidth) || (box && box.width) || 0;
+            if (naturalWidth > 0) {
+                if (applyMaxWidth) {
+                    svg.style.maxWidth = '100%';
+                }
+                svg.style.width = Math.round(naturalWidth) + 'px';
+            }
+            svg.setAttribute('width', '100%');
+        }
+
+        // 判断图表源码是否为时序图（跳过 %%{init}%% 指令行与 %% 注释行）
+        function isSequenceDiagramText(source) {
+            const lines = source.split('\\n');
+            for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line || line.startsWith('%%')) {
+                    continue;
+                }
+                return line.startsWith('sequenceDiagram');
+            }
+            return false;
         }
 
         function initializeMermaidBlocks() {
             const mermaid = window.mdViewMermaid;
             if (!mermaid) return;
             const isLight = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
-            mermaid.initialize({
+            // layout 配置项与 ELK 外置包同为 mermaid 11+ 引入；mermaid 10 通过 flowchart.defaultRenderer 使用内置 ELK
+            const mermaidConfig = {
                 startOnLoad: false,
                 securityLevel: 'strict',
-                layout: 'elk',
                 theme: isLight ? 'default' : 'dark',
                 themeVariables: {
                     edgeLabelBackground: isLight ? '#ffffff' : '#0f172a',
                     lineColor: isLight ? '#334155' : '#cbd5e1'
+                },
+                // 时序图外边距默认左右 50 / 上下 10，大幅缩小以减少留白
+                sequence: {
+                    diagramMarginX: 12.5,
+                    diagramMarginY: 5
                 },
                 flowchart: {
                     defaultRenderer: 'elk',
@@ -1113,7 +1229,20 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
                     rankSpacing: 130,
                     wrappingWidth: 160
                 }
-            });
+            };
+            // subgraph 分组框默认由节点主色 mainBkg（淡紫）派生出紫色底色，统一改为透明底 + 中性描边：
+            // dagre 渲染器读 clusterBkg/clusterBorder，ELK 渲染器按嵌套层级读 surface0~4 / surfacePeer0~4
+            const neutralBorder = isLight ? '#cbd5e1' : '#475569';
+            mermaidConfig.themeVariables.clusterBkg = 'transparent';
+            mermaidConfig.themeVariables.clusterBorder = neutralBorder;
+            for (let level = 0; level < 5; level++) {
+                mermaidConfig.themeVariables['surface' + level] = 'transparent';
+                mermaidConfig.themeVariables['surfacePeer' + level] = neutralBorder;
+            }
+            if (typeof mermaid.registerLayoutLoaders === 'function') {
+                mermaidConfig.layout = 'elk';
+            }
+            mermaid.initialize(mermaidConfig);
 
             previewDiv.querySelectorAll('.mermaid-block:not([data-mermaid-ready])').forEach(async block => {
                 block.setAttribute('data-mermaid-ready', 'true');
@@ -1121,11 +1250,16 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
                 const target = block.querySelector('.mermaid-render-target');
                 const preview = block.querySelector('.mermaid-diagram-preview');
                 const source = sourceElement ? sourceElement.textContent.trim() : '';
+                // 时序图默认贴合卡片宽度并取消高度上限（其余图表保持原有尺寸策略）
+                if (isSequenceDiagramText(source)) {
+                    block.classList.add('mermaid-block-sequence');
+                }
                 let svg = '';
                 try {
                     const result = await mermaid.render('mdview-mermaid-' + Date.now() + '-' + mermaidRenderSequence++, source);
                     svg = result.svg;
                     target.innerHTML = svg;
+                    stabilizeSvgSizing(target.querySelector('svg'), true);
                     block.classList.remove('mermaid-block-loading', 'mermaid-block-error');
                 } catch (error) {
                     block.classList.remove('mermaid-block-loading');
@@ -1180,6 +1314,173 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
         }
         mermaidViewerCanvas.addEventListener('pointerup', endMermaidDrag);
         mermaidViewerCanvas.addEventListener('pointercancel', endMermaidDrag);
+
+        // 查看器窗口：8 向边缘拉伸、标题栏拖动、会话内尺寸记忆、双击手柄重置
+        function clampNumber(value, min, max) {
+            return Math.min(max, Math.max(min, value));
+        }
+
+        function getMermaidViewerMaxSize() {
+            return {
+                width: Math.max(MERMAID_VIEWER_MIN_WIDTH, window.innerWidth - MERMAID_VIEWER_MARGIN * 2),
+                height: Math.max(MERMAID_VIEWER_MIN_HEIGHT, window.innerHeight - MERMAID_VIEWER_MARGIN * 2)
+            };
+        }
+
+        function applyMermaidViewerRect(left, top, width, height) {
+            mermaidViewerDialog.style.left = Math.round(left) + 'px';
+            mermaidViewerDialog.style.top = Math.round(top) + 'px';
+            mermaidViewerDialog.style.width = Math.round(width) + 'px';
+            mermaidViewerDialog.style.height = Math.round(height) + 'px';
+        }
+
+        // 布局查看器窗口：useDefaultSize 为 true 时忽略记忆尺寸并居中
+        function layoutMermaidViewerDialog(useDefaultSize) {
+            const maxSize = getMermaidViewerMaxSize();
+            const useDefault = useDefaultSize || !mermaidViewerSize;
+            const defaultSize = useDefault ? getDefaultMermaidViewerSize(maxSize) : null;
+            const width = useDefault ? defaultSize.width : Math.min(maxSize.width, mermaidViewerSize.width);
+            const height = useDefault ? defaultSize.height : Math.min(maxSize.height, mermaidViewerSize.height);
+            applyMermaidViewerRect((window.innerWidth - width) / 2, (window.innerHeight - height) / 2, width, height);
+        }
+
+        // 默认尺寸贴合图表自然尺寸（内容区内边距×2 + 工具栏高度），并限制在可视范围内
+        function getDefaultMermaidViewerSize(maxSize) {
+            const svg = mermaidViewerContent.querySelector('svg');
+            const box = svg && svg.viewBox && svg.viewBox.baseVal;
+            if (!box || !box.width || !box.height) {
+                return {
+                    width: Math.min(MERMAID_VIEWER_DEFAULT_WIDTH, maxSize.width),
+                    height: Math.min(MERMAID_VIEWER_DEFAULT_HEIGHT, maxSize.height)
+                };
+            }
+            const width = clampNumber(box.width + MERMAID_VIEWER_CONTENT_PADDING * 2, MERMAID_VIEWER_MIN_WIDTH, maxSize.width);
+            // 工具栏在窄窗口下会折行：先按目标宽度设置再测量实际高度，保证窗口高度贴合内容
+            mermaidViewerDialog.style.width = Math.round(width) + 'px';
+            const toolbarHeight = mermaidViewerToolbar.offsetHeight || 56;
+            return {
+                width: width,
+                height: clampNumber(box.height + MERMAID_VIEWER_CONTENT_PADDING * 2 + toolbarHeight, MERMAID_VIEWER_MIN_HEIGHT, maxSize.height)
+            };
+        }
+
+        function resetMermaidViewerSize() {
+            mermaidViewerSize = null;
+            layoutMermaidViewerDialog(true);
+        }
+
+        function beginViewerResize(event, direction) {
+            event.preventDefault();
+            const rect = mermaidViewerDialog.getBoundingClientRect();
+            viewerResizeState = {
+                direction: direction,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.currentTarget.classList.add('is-active');
+        }
+
+        function moveViewerResize(event) {
+            const state = viewerResizeState;
+            if (!state || event.pointerId !== state.pointerId) return;
+            const maxSize = getMermaidViewerMaxSize();
+            const dx = event.clientX - state.startX;
+            const dy = event.clientY - state.startY;
+            let left = state.left;
+            let top = state.top;
+            let width = state.width;
+            let height = state.height;
+            if (state.direction.indexOf('e') !== -1) {
+                // 右边缘不得超出视口右边距
+                width = clampNumber(state.width + dx, MERMAID_VIEWER_MIN_WIDTH, Math.min(maxSize.width, window.innerWidth - MERMAID_VIEWER_MARGIN - state.left));
+            }
+            if (state.direction.indexOf('s') !== -1) {
+                height = clampNumber(state.height + dy, MERMAID_VIEWER_MIN_HEIGHT, Math.min(maxSize.height, window.innerHeight - MERMAID_VIEWER_MARGIN - state.top));
+            }
+            if (state.direction.indexOf('w') !== -1) {
+                // 左边缘不得超出视口左边距
+                width = clampNumber(state.width - dx, MERMAID_VIEWER_MIN_WIDTH, Math.min(maxSize.width, state.width + state.left - MERMAID_VIEWER_MARGIN));
+                left = state.left + (state.width - width);
+            }
+            if (state.direction.indexOf('n') !== -1) {
+                height = clampNumber(state.height - dy, MERMAID_VIEWER_MIN_HEIGHT, Math.min(maxSize.height, state.height + state.top - MERMAID_VIEWER_MARGIN));
+                top = state.top + (state.height - height);
+            }
+            applyMermaidViewerRect(left, top, width, height);
+        }
+
+        function endViewerResize(event) {
+            const state = viewerResizeState;
+            if (!state || event.pointerId !== state.pointerId) return;
+            viewerResizeState = null;
+            event.currentTarget.classList.remove('is-active');
+            const rect = mermaidViewerDialog.getBoundingClientRect();
+            mermaidViewerSize = { width: Math.round(rect.width), height: Math.round(rect.height) };
+        }
+
+        mermaidViewerDialog.querySelectorAll('.resize-handle').forEach(handle => {
+            const direction = handle.getAttribute('data-direction');
+            handle.addEventListener('pointerdown', event => beginViewerResize(event, direction));
+            handle.addEventListener('pointermove', moveViewerResize);
+            handle.addEventListener('pointerup', endViewerResize);
+            handle.addEventListener('pointercancel', endViewerResize);
+            handle.addEventListener('dblclick', event => {
+                event.stopPropagation();
+                resetMermaidViewerSize();
+            });
+        });
+
+        // 标题栏拖动移动窗口（按钮区域除外）
+        mermaidViewerToolbar.addEventListener('pointerdown', event => {
+            if (event.target.closest('button')) return;
+            const rect = mermaidViewerDialog.getBoundingClientRect();
+            viewerDragState = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height
+            };
+            mermaidViewerToolbar.setPointerCapture(event.pointerId);
+            mermaidViewerToolbar.classList.add('is-dragging');
+        });
+        mermaidViewerToolbar.addEventListener('pointermove', event => {
+            const state = viewerDragState;
+            if (!state || event.pointerId !== state.pointerId) return;
+            const left = clampNumber(state.left + (event.clientX - state.startX), MERMAID_VIEWER_MARGIN, Math.max(MERMAID_VIEWER_MARGIN, window.innerWidth - state.width - MERMAID_VIEWER_MARGIN));
+            const top = clampNumber(state.top + (event.clientY - state.startY), MERMAID_VIEWER_MARGIN, Math.max(MERMAID_VIEWER_MARGIN, window.innerHeight - state.height - MERMAID_VIEWER_MARGIN));
+            applyMermaidViewerRect(left, top, state.width, state.height);
+        });
+        function endViewerDrag(event) {
+            if (!viewerDragState || event.pointerId !== viewerDragState.pointerId) return;
+            viewerDragState = null;
+            mermaidViewerToolbar.classList.remove('is-dragging');
+        }
+        mermaidViewerToolbar.addEventListener('pointerup', endViewerDrag);
+        mermaidViewerToolbar.addEventListener('pointercancel', endViewerDrag);
+
+        // 视口尺寸变化时把查看器窗口限制回可视范围
+        window.addEventListener('resize', () => {
+            if (!mermaidViewer.classList.contains('active')) return;
+            const rect = mermaidViewerDialog.getBoundingClientRect();
+            const maxSize = getMermaidViewerMaxSize();
+            const width = Math.min(rect.width, maxSize.width);
+            const height = Math.min(rect.height, maxSize.height);
+            applyMermaidViewerRect(
+                clampNumber(rect.left, MERMAID_VIEWER_MARGIN, Math.max(MERMAID_VIEWER_MARGIN, window.innerWidth - width - MERMAID_VIEWER_MARGIN)),
+                clampNumber(rect.top, MERMAID_VIEWER_MARGIN, Math.max(MERMAID_VIEWER_MARGIN, window.innerHeight - height - MERMAID_VIEWER_MARGIN)),
+                width,
+                height
+            );
+        });
 
         function lockPreviewSyncFromEditor() {
             isSyncingPreviewFromEditor = true;
@@ -1265,9 +1566,23 @@ function getWebviewContent(html: string, toc: TocItem[], rawContent: string, doc
             modal.classList.remove('active');
         }
 
-        // 为预览区图片添加点击事件
+        // 为预览区图片添加点击事件，并把加载失败的图片替换为带路径的占位提示
+        function markMissingImage(img) {
+            if (img.getAttribute('data-missing-marked')) return;
+            img.setAttribute('data-missing-marked', '1');
+            const placeholder = document.createElement('span');
+            placeholder.className = 'img-missing';
+            placeholder.textContent = '图片未找到: ' + (img.getAttribute('data-missing-src') || img.getAttribute('src') || '');
+            placeholder.title = '请确认图片路径相对于当前 Markdown 文件所在目录（未保存的文件无法引用本地图片）';
+            img.replaceWith(placeholder);
+        }
         function initImageClickHandlers() {
             previewDiv.querySelectorAll('img').forEach(img => {
+                img.addEventListener('error', function() { markMissingImage(img); });
+                if (img.hasAttribute('data-missing-src') || (img.complete && img.naturalWidth === 0)) {
+                    markMissingImage(img);
+                    return;
+                }
                 img.onclick = function(e) {
                     e.preventDefault();
                     openImageModal(this.src);
